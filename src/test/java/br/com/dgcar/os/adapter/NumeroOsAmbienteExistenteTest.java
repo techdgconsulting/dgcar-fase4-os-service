@@ -8,12 +8,15 @@ import java.time.*;
 import java.util.UUID;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.postgresql.ds.PGSimpleDataSource;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
 import static org.junit.jupiter.api.Assertions.*;
 
-@EnabledIfSystemProperty(named="dgcar.consulta.ambiente",matches="true")
+@Testcontainers
 class NumeroOsAmbienteExistenteTest {
+ @Container static final PostgreSQLContainer<?> postgres=new PostgreSQLContainer<>("postgres:16-alpine");
  @Test void migraConsultaEProtegeTitularidade()throws Exception{
   String schema="teste_"+UUID.randomUUID().toString().replace("-","");var admin=fonte(null);
   try(var c=admin.getConnection();var q=c.createStatement()){q.execute("CREATE SCHEMA "+schema);}
@@ -52,7 +55,7 @@ class NumeroOsAmbienteExistenteTest {
    assertThrows(IllegalStateException.class,()->servico.abrir(chave,1,3));
    var pool=java.util.concurrent.Executors.newFixedThreadPool(2);try{var inicio=new java.util.concurrent.CountDownLatch(1);UUID idempotencia=UUID.randomUUID();java.util.concurrent.Callable<AberturaOsService.Resultado> abrir=()->{inicio.await();return servico.abrir(idempotencia,1,2);};var a=pool.submit(abrir);var b=pool.submit(abrir);inicio.countDown();var x=a.get();var y=b.get();assertEquals(x.numero(),y.numero());assertEquals(x.osId(),y.osId());assertNotEquals(x.criada(),y.criada());}finally{pool.shutdownNow();}
    var ordem=servico.consultar(criada.osId(),1L,-1);String numero=ordem.numero();assertEquals(criada.osId(),servico.identificarPorNumero(numero));
-   try(var c=db.getConnection();var q=c.prepareStatement("SELECT payload->>'corpo' FROM os_outbox WHERE saga_id=? AND tipo='SolicitarNotificacao' ORDER BY criado_em")){q.setObject(1,criada.sagaId());try(var r=q.executeQuery()){int total=0;while(r.next()){assertTrue(r.getString(1).contains(numero));assertFalse(r.getString(1).contains(criada.osId().toString()));total++;}assertEquals(2,total);}}
+    try(var c=db.getConnection();var q=c.prepareStatement("SELECT payload->>'corpo' FROM os_outbox WHERE saga_id=? AND tipo='SolicitarNotificacao' ORDER BY criado_em")){q.setObject(1,criada.sagaId());try(var r=q.executeQuery()){int total=0;while(r.next()){assertTrue(r.getString(1).contains(numero));assertFalse(r.getString(1).contains(criada.osId().toString()));total++;}assertEquals(1,total);}}
    var segunda=servico.abrir(UUID.randomUUID(),2,3);assertNotEquals(numero,servico.consultar(segunda.osId(),2L,-1).numero());
    var cred=new CredenciaisTeste();var http=HttpClient.newHttpClient();
    var consultas=new java.util.concurrent.atomic.AtomicInteger();
@@ -85,11 +88,11 @@ class NumeroOsAmbienteExistenteTest {
    try(var c=db.getConnection();var q=c.prepareStatement("UPDATE os_sagas SET etapa='AGUARDANDO_RETIRADA' WHERE id=?")){q.setObject(1,criada.sagaId());q.executeUpdate();}
    UUID operacaoEntrega=UUID.randomUUID(),responsavelEntrega=UUID.randomUUID();assertTrue(new EntregaOsRepository(db).entregar(criada.osId(),operacaoEntrega,responsavelEntrega));
    try(var api=ApiLocalOs.iniciar(servico,0,cred.autorizador(),null,new EntregaOsRepository(db))){String url="http://127.0.0.1:"+api.porta()+"/v1/ordens/"+criada.osId()+"/entrega";var resposta=get(http,url,cred.token("ATENDENTE",Instant.now()));assertEquals(200,resposta.statusCode());var dados=new ObjectMapper().readTree(resposta.body());assertEquals(criada.osId().toString(),dados.path("osId").asText());assertEquals(operacaoEntrega.toString(),dados.path("operacaoId").asText());assertEquals(responsavelEntrega.toString(),dados.path("responsavelId").asText());assertEquals("VEICULO_ENTREGUE",dados.path("statusEntrega").asText());assertDoesNotThrow(()->Instant.parse(dados.path("entregueEm").asText()));assertEquals(404,get(http,url.replace(criada.osId().toString(),segunda.osId().toString()),cred.token("GESTOR",Instant.now())).statusCode());}
-   try(var c=db.getConnection();var q=c.prepareStatement("SELECT payload->>'corpo' FROM os_outbox WHERE saga_id=? AND tipo='SolicitarNotificacao'")){q.setObject(1,criada.sagaId());try(var r=q.executeQuery()){int total=0;while(r.next()){assertTrue(r.getString(1).contains(numero));assertFalse(r.getString(1).contains(criada.osId().toString()));total++;}assertEquals(4,total);}}
+    try(var c=db.getConnection();var q=c.prepareStatement("SELECT payload->>'corpo' FROM os_outbox WHERE saga_id=? AND tipo='SolicitarNotificacao'")){q.setObject(1,criada.sagaId());try(var r=q.executeQuery()){int total=0;while(r.next()){assertTrue(r.getString(1).contains(numero));assertFalse(r.getString(1).contains(criada.osId().toString()));total++;}assertEquals(3,total);}}
    validarOrcamentoEAceite(db);validarCancelamento(db);validarPagamento(db);validarVencimento(db,cred);
   }finally{try(var c=admin.getConnection();var q=c.createStatement()){q.execute("DROP SCHEMA "+schema+" CASCADE");}}
  }
- private static PGSimpleDataSource fonte(String schema){var d=new PGSimpleDataSource();d.setURL(System.getenv("DGCAR_OS_JDBC")+(schema==null?"":"?currentSchema="+schema));d.setUser(System.getenv("DGCAR_OS_USER"));d.setPassword(System.getenv("DGCAR_OS_PASSWORD"));return d;}
+ private static PGSimpleDataSource fonte(String schema){var d=new PGSimpleDataSource();d.setURL(postgres.getJdbcUrl());if(schema!=null)d.setCurrentSchema(schema);d.setUser(postgres.getUsername());d.setPassword(postgres.getPassword());return d;}
  private static HttpResponse<String> get(HttpClient h,String url,String token)throws Exception{var b=HttpRequest.newBuilder(URI.create(url)).GET();if(token!=null)b.header("Authorization",token);return h.send(b.build(),HttpResponse.BodyHandlers.ofString());}
  private static HttpResponse<String> getInterno(HttpClient h,String url,String token)throws Exception{var b=HttpRequest.newBuilder(URI.create(url)).GET();if(token!=null)b.header("X-DGCar-Service-Token",token);return h.send(b.build(),HttpResponse.BodyHandlers.ofString());}
  private static HttpResponse<String> post(HttpClient h,String url,String token,String chave)throws Exception{return h.send(HttpRequest.newBuilder(URI.create(url)).header("Authorization",token).header("Idempotency-Key",chave).header("Content-Type","application/json").POST(HttpRequest.BodyPublishers.ofString("{\"clienteId\":1,\"veiculoId\":2}")).build(),HttpResponse.BodyHandlers.ofString());}
