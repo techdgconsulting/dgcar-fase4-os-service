@@ -1,0 +1,1437 @@
+openapi: 3.0.3
+info:
+  title: OS Service — API local
+  version: 0.1.0
+  description: |
+    Entrada experimental habilitada somente para desenvolvimento local.
+    A validação de cliente e veículo usa o Customer local. A operação exige token local de ATENDENTE ou GESTOR.
+servers:
+  - url: http://127.0.0.1:8080
+paths:
+  /v1/ordens/{osId}/iniciar-diagnostico:
+    patch:
+      summary: Inicia o diagnóstico de uma OS recebida
+      description: MECANICO ou GESTOR inicia a transição e a solicitação ao Execution. O login validado do operador é registrado quando presente no token. A resposta não confirma o processamento pelo Execution.
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: osId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '202': {description: Diagnóstico solicitado.}
+        '200': {description: Repetição idempotente.}
+        '400': {description: Identificador ou requisição inválida.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil sem permissão.}
+        '409': {description: Etapa incompatível ou chave conflitante.}
+        '503': {description: Banco indisponível.}
+  /v1/ordens/{osId}/itens:
+    post:
+      summary: Inclui itens na ordem de serviço
+      description: MECANICO ou GESTOR registram itens em RECEBIDA, durante a execução ou no diagnóstico inicial ou complementar, antes do resultado ou quando o diagnóstico aguarda itens. Itens registrados em execução são vinculados à próxima versão de orçamento e dependem da solicitação de diagnóstico complementar. O Catalog valida item ativo e saldo de peças e fornece o preço registrado; a consulta não reserva estoque.
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: osId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              minItems: 1
+              maxItems: 500
+              items:
+                type: object
+                additionalProperties: false
+                required: [tipo, referenciaId, quantidade]
+                properties:
+                  tipo: {type: string, enum: [PECA, SERVICO]}
+                  referenciaId: {type: integer, format: int64, minimum: 1}
+                  quantidade: {type: integer, minimum: 1, maximum: 9999}
+      responses:
+        '202': {description: Itens registrados; a consulta de preços aguarda diagnóstico ou foi enfileirada.}
+        '200': {description: Repetição idempotente.}
+        '400': {description: Dados inválidos ou chave usada com conteúdo diferente.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil sem permissão.}
+        '409': {description: Item inexistente ou inativo, estoque insuficiente, etapa incompatível, conclusão ou cancelamento pendente, limite excedido ou operação concorrente.}
+        '413': {description: Corpo excede o limite.}
+        '415': {description: Tipo de conteúdo inválido.}
+        '503': {description: Banco ou Catalog indisponível.}
+  /v1/ordens/completa:
+    post:
+      summary: Abre OS com dados cadastrais e itens
+      description: Habilitada por OS_ABERTURA_COMPLETA_ENABLED=true; requer ATENDENTE ou GESTOR e serviços Customer e Catalog configurados. A validação distribuída e a compensação de cadastros ainda precisam ser concluídas.
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [cliente, veiculo]
+              properties:
+                cliente:
+                  type: object
+                  additionalProperties: false
+                  required: [documento, nome, email]
+                  properties:
+                    documento: {type: string, minLength: 11, maxLength: 18}
+                    nome: {type: string, minLength: 2, maxLength: 100}
+                    telefone: {type: string, maxLength: 20, nullable: true}
+                    email: {type: string, maxLength: 100}
+                    cep: {type: string, maxLength: 9, nullable: true}
+                    logradouro: {type: string, maxLength: 200, nullable: true}
+                    bairro: {type: string, maxLength: 100, nullable: true}
+                    cidade: {type: string, maxLength: 100, nullable: true}
+                    uf: {type: string, maxLength: 2, nullable: true}
+                veiculo:
+                  type: object
+                  additionalProperties: false
+                  required: [placa, marca, modelo, ano]
+                  properties:
+                    placa: {type: string}
+                    marca: {type: string, minLength: 2, maxLength: 50}
+                    modelo: {type: string, minLength: 2, maxLength: 100}
+                    ano: {type: integer, minimum: 1900, maximum: 2100}
+                servicos:
+                  type: array
+                  nullable: true
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [servicoId, quantidade]
+                    properties:
+                      servicoId: {type: integer, format: int64, minimum: 1}
+                      quantidade: {type: integer, minimum: 1, maximum: 9999}
+                pecas:
+                  type: array
+                  nullable: true
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [pecaId, quantidade]
+                    properties:
+                      pecaId: {type: integer, format: int64, minimum: 1}
+                      quantidade: {type: integer, minimum: 1, maximum: 9999}
+      responses:
+        '200': {description: Repetição idêntica; retorna os mesmos identificadores.}
+        '201': {description: Ordem criada com osId, sagaId e numero.}
+        '400': {description: Corpo ou chave inválidos.}
+        '401': {description: Token inválido ou ausente.}
+        '403': {description: Perfil sem permissão.}
+        '404': {description: Funcionalidade desabilitada ou caminho inválido.}
+        '409': {description: Conflito de chave, titularidade, item ou estoque.}
+        '413': {description: Corpo excede 4096 bytes.}
+        '415': {description: Tipo de conteúdo inválido.}
+        '422': {description: Cliente ou vínculo de veículo inelegível.}
+        '503': {description: Dependência ou banco indisponível.}
+  /v1/ordens/reconciliacoes-abertura/{requisicaoId}/retentativa:
+    post:
+      summary: Reagenda uma reconciliação divergente
+      description: Restrito a GESTOR; registrar a retentativa não corrige a causa nem confirma o cancelamento.
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: requisicaoId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [motivo]
+              properties:
+                motivo: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '200': {description: Retentativa idêntica já registrada.}
+        '202': {description: Retentativa agendada.}
+        '400': {description: Entrada inválida.}
+        '401': {description: Token inválido ou ausente.}
+        '403': {description: Perfil não autorizado.}
+        '404': {description: Reconciliação não encontrada.}
+        '409': {description: Reconciliação não divergente ou chave conflitante.}
+        '413': {description: Corpo excede o limite.}
+        '415': {description: Tipo de conteúdo inválido.}
+        '503': {description: Banco indisponível.}
+  /v1/ordens/reconciliacoes-abertura/{requisicaoId}/retentativas:
+    get:
+      summary: Consulta auditoria de retentativas da reconciliação
+      description: Restrito a GESTOR; lista vazia não diferencia requisição inexistente de ausência de retentativas.
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: requisicaoId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: apos, in: query, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Até 100 retentativas, com operador, motivo, data e indicador de próxima página.}
+        '400': {description: Identificador ou cursor inválido.}
+        '401': {description: Token inválido ou ausente.}
+        '403': {description: Perfil não autorizado.}
+        '503': {description: Banco indisponível.}
+  /v1/ordens/reconciliacoes-abertura/{requisicaoId}:
+    parameters:
+      - {name: requisicaoId, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      summary: Consulta uma reconciliação de abertura
+      description: Restrito a GESTOR; informa operador, motivo, tentativas e conclusão ou divergência.
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Reconciliação registrada.}
+        '400': {description: Identificador inválido.}
+        '401': {description: Token inválido ou ausente.}
+        '403': {description: Perfil não autorizado.}
+        '404': {description: Reconciliação não encontrada.}
+        '503': {description: Banco indisponível.}
+    post:
+      summary: Solicita reconciliação de reserva pendente sem abertura
+      description: Restrito a GESTOR e habilitado somente com credenciais do Customer configuradas. A aceitação agenda o cancelamento, sem confirmar sua conclusão.
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [clienteId, veiculoId, motivo]
+              properties:
+                clienteId: {type: integer, format: int64, minimum: 1}
+                veiculoId: {type: integer, format: int64, minimum: 1}
+                motivo: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '200': {description: Solicitação idêntica já registrada.}
+        '202': {description: Reconciliação registrada para processamento.}
+        '400': {description: Dados inválidos.}
+        '401': {description: Token inválido ou ausente.}
+        '403': {description: Perfil não autorizado.}
+        '404': {description: Reconciliação desabilitada.}
+        '409': {description: OS existente, reserva confirmada ou solicitação conflitante.}
+        '413': {description: Corpo excede limite.}
+        '415': {description: Tipo de conteúdo inválido.}
+        '503': {description: Banco ou Customer indisponível ou reserva não verificável.}
+  /interno/v1/aberturas/{requisicaoId}:
+    get:
+      summary: Consulta uma abertura já registrada no OS
+      description: Consulta pontual interna para investigação. Ausência de registro não prova que uma abertura concorrente não será efetivada e não autoriza cancelamento de reserva.
+      security: [{serviceToken: []}]
+      parameters:
+        - {name: requisicaoId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Identificadores da requisição, OS, cliente e veículo.}
+        '400': {description: Identificador inválido.}
+        '401': {description: Credencial inválida ou ausente.}
+        '404': {description: Abertura não encontrada ou consulta desabilitada.}
+        '503': {description: Banco indisponível.}
+  /v1/ordens/confirmacoes-customer/{requisicaoId}/retentativas:
+    get:
+      summary: Consulta a auditoria de retentativas de confirmação Customer
+      description: Restrito a GESTOR. Paginação por UUID da operação; uma lista vazia não distingue ausência de retentativas de requisição inexistente.
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: requisicaoId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: apos, in: query, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Até 100 retentativas, com operador, motivo, data e indicador de próxima página.}
+        '400': {description: Identificador ou cursor inválido.}
+        '401': {description: Token inválido ou ausente.}
+        '403': {description: Perfil não autorizado.}
+        '503': {description: Banco indisponível.}
+  /v1/ordens/confirmacoes-customer:
+    get:
+      summary: Lista confirmações Customer pendentes e divergentes
+      description: Restrito a GESTOR; usa cursor UUID e retorna até 100 itens por página.
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: apos, in: query, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Confirmações, com tentativas, agendamento e indicação de divergência.}
+        '400': {description: Cursor inválido.}
+        '401': {description: Token inválido ou ausente.}
+        '403': {description: Perfil não autorizado.}
+        '503': {description: Banco indisponível.}
+  /v1/ordens/confirmacoes-customer/{requisicaoId}/retentativa:
+    post:
+      summary: Reagenda confirmação divergente para nova tentativa
+      description: Restrito a GESTOR. A operação não corrige o Customer e não garante sucesso da confirmação.
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: requisicaoId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [motivo]
+              properties:
+                motivo: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '200': {description: Operação idêntica já registrada.}
+        '202': {description: Nova tentativa agendada.}
+        '400': {description: Entrada inválida.}
+        '401': {description: Token inválido ou ausente.}
+        '403': {description: Perfil não autorizado.}
+        '404': {description: Confirmação não encontrada.}
+        '409': {description: Confirmação não divergente ou operação conflitante.}
+        '413': {description: Corpo excede limite.}
+        '415': {description: Tipo de conteúdo inválido.}
+        '503': {description: Banco indisponível.}
+  /interno/v1/vinculos/clientes/{clienteId}/ordens:
+    get:
+      summary: Verifica vínculo de cliente com alguma OS
+      description: Consulta interna pontual ao banco do OS. Resultado negativo não impede abertura concorrente e não autoriza exclusão segura por si só.
+      security: [{serviceToken: []}]
+      parameters:
+        - {name: clienteId, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}
+      responses:
+        '200':
+          description: Existência de pelo menos uma OS vinculada.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/VinculoOrdens'}
+        '400': {description: Identificador ou parâmetro inválido.}
+        '401': {description: Credencial interna ausente ou inválida.}
+        '404': {description: Consulta interna desabilitada.}
+        '405': {description: Método não permitido.}
+        '503': {description: Banco indisponível.}
+  /interno/v1/vinculos/veiculos/{veiculoId}/ordens:
+    get:
+      summary: Verifica vínculo de veículo com alguma OS
+      description: Consulta interna pontual ao banco do OS. Resultado negativo não impede abertura concorrente e não autoriza exclusão segura por si só.
+      security: [{serviceToken: []}]
+      parameters:
+        - {name: veiculoId, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}
+      responses:
+        '200':
+          description: Existência de pelo menos uma OS vinculada.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/VinculoOrdens'}
+        '400': {description: Identificador ou parâmetro inválido.}
+        '401': {description: Credencial interna ausente ou inválida.}
+        '404': {description: Consulta interna desabilitada.}
+        '405': {description: Método não permitido.}
+        '503': {description: Banco indisponível.}
+  /v1/ordens/vencimentos-pendentes/{mensagemId}/retentativas:
+    get:
+      summary: Consulta a auditoria das retentativas de um sinal
+      description: Para ATENDENTE ou GESTOR. Ordenação por UUID da tentativa, sem ordem cronológica; use o último id como apos quando haMais for verdadeiro. As páginas não formam snapshot. Sem registros, retorna lista vazia.
+      security:
+        - bearerAuth: []
+      parameters:
+        - {name: mensagemId, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: apos, in: query, required: false, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Até 100 tentativas e indicação de próxima página.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tentativas, haMais]
+                properties:
+                  haMais: {type: boolean}
+                  tentativas:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, operadorId, iniciadaEm, concluidaEm, resultado]
+                      properties:
+                        id: {type: string, format: uuid}
+                        operadorId: {type: string, format: uuid}
+                        iniciadaEm: {type: string, format: date-time}
+                        concluidaEm: {type: string, format: date-time, nullable: true}
+                        resultado: {type: string, enum: [INICIADA, PROCESSADO, AGUARDANDO_GERACAO, DIVERGENTE, NAO_ENCONTRADO]}
+        '400': {description: Identificador ou parâmetros inválidos.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil sem permissão.}
+        '405': {description: Método não permitido.}
+        '503': {description: Banco indisponível.}
+  /v1/ordens/vencimentos-pendentes/{mensagemId}/retentativa:
+    post:
+      summary: Retenta processar um sinal de vencimento pendente
+      description: Para ATENDENTE ou GESTOR, sem corpo. Reutiliza o evento armazenado e não corrige divergências; após a resolução, novas chamadas retornam 404. Registra operador e resultado; tentativa iniciada sem resultado requer análise da inbox e da pendência.
+      security:
+        - bearerAuth: []
+      parameters:
+        - {name: mensagemId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Evento processado ou já registrado; a pendência foi removida.}
+        '202': {description: Ainda aguarda o evento de geração correspondente.}
+        '400': {description: Identificador, parâmetros ou corpo inválido.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil sem permissão.}
+        '404': {description: Pendência não encontrada.}
+        '409': {description: Evento divergente, requer análise.}
+        '503': {description: Falha no banco ou no registro de auditoria; o processamento pode ter ocorrido e deve ser conferido.}
+  /v1/ordens/vencimentos-pendentes:
+    get:
+      summary: Lista sinais de vencimento aguardando geração ou análise
+      description: Para ATENDENTE ou GESTOR. Use o último mensagemId como apos quando haMais for verdadeiro; as páginas não formam snapshot.
+      security:
+        - bearerAuth: []
+      parameters:
+        - {name: apos, in: query, required: false, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Eventos pendentes ou divergentes.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [eventos, haMais]
+                properties:
+                  haMais: {type: boolean}
+                  eventos:
+                    type: array
+                    items:
+                      type: object
+                      required: [mensagemId, geracaoId, sagaId, osId, orcamentoId, status, recebidoEm]
+                      properties:
+                        mensagemId: {type: string, format: uuid}
+                        geracaoId: {type: string, format: uuid}
+                        sagaId: {type: string, format: uuid}
+                        osId: {type: string, format: uuid}
+                        orcamentoId: {type: integer, format: int64}
+                        status: {type: string, enum: [PENDENTE, DIVERGENTE]}
+                        recebidoEm: {type: string, format: date-time}
+        '400': {description: Cursor inválido.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil sem permissão.}
+        '503': {description: Banco indisponível.}
+  /v1/ordens/orcamentos-vencidos:
+    get:
+      summary: Lista ordens aguardando decisão operacional por vencimento de orçamento
+      description: Para ATENDENTE ou GESTOR. Use o último osId como apos quando haMais for verdadeiro; as páginas não formam snapshot.
+      security:
+        - bearerAuth: []
+      parameters:
+        - {name: apos, in: query, required: false, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Ordens com sinal de vencimento ainda relacionado ao orçamento esperado.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ordens, haMais]
+                properties:
+                  haMais: {type: boolean}
+                  ordens:
+                    type: array
+                    items:
+                      type: object
+                      required: [osId, numero, orcamentoId, versao, sinalizadoEm]
+                      properties:
+                        osId: {type: string, format: uuid}
+                        numero: {type: string}
+                        orcamentoId: {type: integer, format: int64}
+                        versao: {type: integer}
+                        sinalizadoEm: {type: string, format: date-time}
+        '400': {description: Cursor inválido.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil sem permissão.}
+        '503': {description: Banco indisponível.}
+  /v1/ordens/numero/{numero}:
+    get:
+      summary: Consulta ordem e histórico pelo número legível
+      description: ATENDENTE, MECANICO e GESTOR consultam qualquer OS; CLIENTE somente a própria. Retorna os mesmos campos e paginação da consulta por UUID.
+      security:
+        - bearerAuth: []
+      parameters:
+        - {name: numero, in: path, required: true, schema: {type: string, pattern: '^OS-[0-9]{4}-[0-9]{5,19}$'}}
+        - {name: apos, in: query, required: false, schema: {type: integer, format: int64, minimum: 0}}
+      responses:
+        '200': {description: Ordem, número e página de histórico.}
+        '400': {description: Número ou parâmetro inválido.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil não autorizado.}
+        '404': {description: Ordem inexistente ou de outro cliente.}
+        '503': {description: Banco indisponível.}
+  /v1/ordens/numero/{numero}/status:
+    get:
+      summary: Consulta status pelo número legível
+      description: Acesso para ATENDENTE, MECANICO, GESTOR e CLIENTE titular; retorna 404 para outra titularidade. O nome é consultado no Execution após autorização; responsável indisponível não impede a consulta do status.
+      security:
+        - bearerAuth: []
+      parameters:
+        - {name: numero, in: path, required: true, schema: {type: string, pattern: '^OS-[0-9]{4}-[0-9]{5,19}$'}}
+      responses:
+        '200':
+          description: Número e status atual.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [numero, status, mecanicoNome, responsavelDisponivel]
+                properties:
+                  numero: {type: string}
+                  status: {type: string}
+                  mecanicoNome: {type: string, nullable: true}
+                  responsavelDisponivel: {type: boolean, description: True quando a consulta ao Execution foi bem-sucedida ou existe login do responsável pelo diagnóstico.}
+        '400': {description: Número ou parâmetro inválido.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil não autorizado.}
+        '404': {description: Ordem inexistente ou de outro cliente.}
+        '503': {description: Banco indisponível.}
+  /v1/ordens/{osId}/metricas:
+    get:
+      summary: Consulta indicadores temporais de uma ordem
+      description: Exclusivo de GESTOR. Datas usam o histórico e o registro de entrega do OS; tempos ausentes são null.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: osId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Datas e tempos da ordem.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  osId: {type: string, format: uuid}
+                  numero: {type: string, description: Número legível atribuído pelo OS Service.}
+                  status: {type: string}
+                  dataCriacao: {type: string, format: date-time, nullable: true}
+                  dataConclusao: {type: string, format: date-time, nullable: true}
+                  dataFinalizacao: {type: string, format: date-time, nullable: true, description: Mesmo instante de dataConclusao.}
+                  dataEntrega: {type: string, format: date-time, nullable: true}
+                  tempoExecucaoMinutos: {type: integer, format: int64, nullable: true}
+                  tempoAtendimentoMinutos: {type: integer, format: int64, nullable: true}
+                  tempoExecucao: {type: string, nullable: true, description: Duração formatada em dias horas e minutos.}
+                  tempoAtendimento: {type: string, nullable: true, description: Duração formatada em dias horas e minutos.}
+        '400': {description: Identificador ou parâmetro inválido.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil não autorizado.}
+        '404': {description: Ordem inexistente.}
+        '503': {description: Banco indisponível.}
+  /v1/ordens/metricas/tempo-medio:
+    get:
+      summary: Consulta tempos médios das ordens entregues
+      description: Exclusivo de GESTOR. Calcula tempos médios das ordens entregues. Os minutos numéricos ausentes são null e a apresentação correspondente é sem dados.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Médias e quantidades utilizadas nos cálculos.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tempoMedioExecucaoMinutos: {type: integer, format: int64, nullable: true}
+                  tempoMedioAtendimentoMinutos: {type: integer, format: int64, nullable: true}
+                  tempoMedioExecucao: {type: string, description: Média formatada ou sem dados.}
+                  tempoMedioAtendimento: {type: string, description: Média formatada ou sem dados.}
+                  ordensEntregues: {type: integer, format: int64}
+                  ordensComConclusao: {type: integer, format: int64}
+                  ordensComEntrega: {type: integer, format: int64}
+        '400': {description: Parâmetro de consulta não permitido.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil não autorizado.}
+        '503': {description: Banco indisponível.}
+  /v1/ordens/fila:
+    get:
+      summary: Consulta a fila operacional de ordens
+      description: Acesso para ATENDENTE, MECANICO e GESTOR. Sem pagina retorna toda a fila; informe pagina para paginar a partir de zero. Ordena por prioridade de status e depois pela criação. Dados do Customer são opcionais; após falha, as consultas restantes não são feitas. A fila muda entre requisições; a paginação não oferece snapshot.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: pagina
+          in: query
+          schema: {type: integer, minimum: 0, maximum: 10000}
+      responses:
+        '200':
+          description: Toda a fila ou até 100 ordens na página solicitada.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  pagina: {type: integer, nullable: true, description: Nula para consulta sem paginação.}
+                  haMais: {type: boolean}
+                  ordens:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        osId: {type: string, format: uuid}
+                        numero: {type: string}
+                        clienteId: {type: integer, format: int64}
+                        veiculoId: {type: integer, format: int64}
+                        status: {type: string}
+                        dataCriacao: {type: string, format: date-time, nullable: true, description: Criação registrada no histórico do OS.}
+                        dadosCustomerDisponiveis: {type: boolean}
+                        clienteNome: {type: string, nullable: true}
+                        clienteDocumento: {type: string, nullable: true}
+                        veiculoPlaca: {type: string, nullable: true}
+                        veiculoDescricao: {type: string, nullable: true}
+                        dataFinalizacao: {type: string, format: date-time, nullable: true, description: Registro de conclusão recebido pelo OS.}
+                        atendenteNome: {type: string, nullable: true}
+                        mecanicoNome: {type: string, nullable: true}
+                        responsavelDisponivel: {type: boolean}
+                        itensRegistrados:
+                          type: array
+                          description: Itens informados na abertura e inclusões registradas no OS; não inclui itens exclusivos do diagnóstico.
+                          items:
+                            type: object
+                            properties:
+                              tipo: {type: string, enum: [PECA, SERVICO]}
+                              referenciaId: {type: integer, format: int64}
+                              quantidade: {type: integer}
+                              descricao: {type: string, nullable: true}
+                              valorUnitario: {type: number, nullable: true}
+                              subtotal: {type: number, nullable: true}
+                        valorTotalRegistrado: {type: number, nullable: true, description: Soma dos itens registrados no OS; nula quando algum preço não está disponível.}
+        '400': {description: Página inválida.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil não autorizado.}
+        '503': {description: Banco indisponível.}
+  /v1/ordens/{osId}/status:
+    get:
+      summary: Consulta o status da ordem
+      description: Disponível para ATENDENTE, MECANICO, GESTOR e CLIENTE titular; retorna somente o status.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: osId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Status atual.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: {type: string}
+        '400': {description: Identificador ou parâmetro inválido.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil não autorizado.}
+        '404': {description: Ordem inexistente ou de outro cliente.}
+        '503': {description: Banco indisponível.}
+  /v1/ordens/{osId}:
+    get:
+      summary: Consulta uma ordem e sua página de histórico de status
+      description: ATENDENTE, MECANICO e GESTOR consultam qualquer OS; CLIENTE consulta apenas sua própria OS. Outro cliente recebe 404. O orçamento referenciado é o último vinculado à Saga, não comprova seu estado atual no Billing. O histórico é ordenado por versão e limitado a 100 registros; para continuar, informe a última versão retornada em apos.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: osId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: apos
+          in: query
+          required: false
+          schema: {type: integer, format: int64, minimum: 0}
+      responses:
+        '200':
+          description: Situação atual e histórico de status da OS.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [osId, clienteId, veiculoId, clienteNome, clienteDocumento, veiculoPlaca, veiculoDescricao, dadosCustomerDisponiveis, status, dataCriacao, dataFinalizacao, operadorCriacaoId, atendenteNome, mecanicoNome, responsavelDisponivel, itensIniciais, itensRegistrados, valorTotalRegistrado, historico, haMais]
+                properties:
+                  osId: {type: string, format: uuid}
+                  numero: {type: string}
+                  clienteId: {type: integer, format: int64}
+                  veiculoId: {type: integer, format: int64}
+                  clienteNome: {type: string, nullable: true}
+                  clienteDocumento: {type: string, nullable: true}
+                  veiculoPlaca: {type: string, nullable: true}
+                  veiculoDescricao: {type: string, nullable: true}
+                  dadosCustomerDisponiveis: {type: boolean, description: Indica se a consulta cadastral ao Customer foi bem-sucedida.}
+                  status: {type: string}
+                  dataCriacao: {type: string, format: date-time, nullable: true, description: Instante de criação registrado no histórico do OS.}
+                  dataFinalizacao: {type: string, format: date-time, nullable: true, description: Instante em que o OS registrou a conclusão recebida do Execution.}
+                  operadorCriacaoId: {type: string, format: uuid, nullable: true, description: Identidade autenticada que abriu a OS; nulo para registros sem essa informação.}
+                  atendenteNome: {type: string, nullable: true, description: Login do operador informado em token validado no momento da abertura; nulo quando desconhecido.}
+                  mecanicoNome: {type: string, nullable: true, description: Responsável informado no Execution ou login de quem iniciou o diagnóstico.}
+                  responsavelDisponivel: {type: boolean, description: True quando a consulta ao Execution foi bem-sucedida ou existe login do responsável pelo diagnóstico.}
+                  itensIniciais:
+                    type: array
+                    description: Referências e quantidades registradas na abertura; não incluem preços nem substituem os itens do orçamento.
+                    items:
+                      type: object
+                      required: [tipo, referenciaId, quantidade]
+                      properties:
+                        tipo: {type: string, enum: [PECA, SERVICO]}
+                        referenciaId: {type: integer, format: int64, minimum: 1}
+                        quantidade: {type: integer, minimum: 1, maximum: 9999}
+                  itensRegistrados:
+                    type: array
+                    description: Itens informados na abertura e inclusões posteriores registradas no OS, com fotografias de preços quando disponíveis. Não substituem o orçamento do Billing nem incluem itens informados somente pelo diagnóstico.
+                    items:
+                      type: object
+                      required: [tipo, referenciaId, quantidade, descricao, valorUnitario, subtotal]
+                      properties:
+                        tipo: {type: string, enum: [PECA, SERVICO]}
+                        referenciaId: {type: integer, format: int64}
+                        quantidade: {type: integer}
+                        descricao: {type: string, nullable: true}
+                        valorUnitario: {type: number, nullable: true}
+                        subtotal: {type: number, nullable: true}
+                  valorTotalRegistrado: {type: number, nullable: true, description: Soma dos subtotais dos itens registrados; nulo se algum preço não estiver disponível.}
+                  orcamentoReferenciado:
+                    type: object
+                    nullable: true
+                    description: Última referência vinculada ao OS; consulte o Billing para dados e estado atual.
+                    required: [orcamentoId, versao]
+                    properties:
+                      orcamentoId: {type: integer, format: int64}
+                      versao: {type: integer}
+                  haMais: {type: boolean}
+                  historico:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        versao: {type: integer, format: int64}
+                        status: {type: string}
+                        registradoEm: {type: string, format: date-time}
+        '400': {description: Identificador ou parâmetro inválido.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil não autorizado.}
+        '404': {description: Ordem inexistente ou de outro cliente.}
+        '503': {description: Banco indisponível.}
+  /v1/ordens/{osId}/diagnostico-complementar/recuperar-conclusao:
+    post:
+      summary: Recupera conclusão recebida após recusa da pausa
+      description: Recupera a conclusão v1 no cenário de execução e reserva únicas ou inicia a coordenação assíncrona de pausas e interrupções para a conclusão v2. A aplicação v2 depende das confirmações e da revalidação das evidências e reservas; consulte o estado na operação de pausas.
+      parameters:
+        - name: osId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [conclusaoId, motivo]
+              additionalProperties: false
+              properties:
+                conclusaoId: {type: string, format: uuid}
+                motivo: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '202': {description: Recuperação aceita; a coordenação v2 pode continuar assincronamente.}
+        '200': {description: Repetição idempotente.}
+        '400': {description: Requisição inválida.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil não autorizado.}
+        '409': {description: Estado ou evidências incompatíveis.}
+        '415': {description: Tipo de conteúdo inválido.}
+        '503': {description: Banco indisponível.}
+  /v1/ordens/{osId}/diagnostico-complementar/pausas:
+    get:
+      summary: Consulta a coordenação de pausas do diagnóstico complementar atual
+      description: Apresenta os estados de pausa, retomada e interrupção, as preparações v2 e as conclusões recebidas pelo OS. A ausência de conclusão na resposta não comprova ausência de eventos em trânsito.
+      parameters:
+        - name: osId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Evidências atualmente registradas no OS.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  osId: {type: string, format: uuid}
+                  sagaId: {type: string, format: uuid}
+                  complementoId: {type: string, format: uuid}
+                  etapa: {type: string}
+                  status: {type: string}
+                  diagnosticoLiberado: {type: boolean}
+                  execucoes: {type: array, items: {type: object}}
+                  conclusoes: {type: array, items: {type: object}}
+                  eventosPausaParaReconciliar: {type: array, items: {type: object}}
+                  recuperacoesConclusao: {type: array, items: {type: object}}
+        '400': {description: Identificador inválido.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil não autorizado.}
+        '404': {description: Diagnóstico complementar atual não encontrado.}
+        '405': {description: Método não permitido.}
+        '503': {description: Banco indisponível.}
+  /v1/ordens/{osId}/diagnostico-complementar:
+    post:
+      summary: Solicita diagnóstico complementar durante a execução
+      description: Registra responsável e motivo, solicita a pausa das execuções e reserva a próxima versão do orçamento. O diagnóstico é liberado após as confirmações de pausa; a operação não interrompe fisicamente a execução.
+      parameters:
+        - name: osId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [motivo]
+              additionalProperties: false
+              properties:
+                motivo: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '202': {description: Diagnóstico solicitado.}
+        '200': {description: Repetição idempotente.}
+        '400': {description: Requisição inválida.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil não autorizado.}
+        '409': {description: Estado, conclusão ou operação incompatível.}
+        '415': {description: Tipo de conteúdo inválido.}
+        '503': {description: Banco indisponível.}
+  /v1/ordens/{osId}/cancelamento/revisao-rejeicao-estoque:
+    post:
+      summary: Registra conferência operacional de rejeição de estoque
+      description: A decisão registra evidências e não movimenta estoque; autorizar permite uma retentativa posterior para as mesmas evidências.
+      parameters:
+        - name: osId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reservaId, motivo, decisao]
+              additionalProperties: false
+              properties:
+                reservaId: {type: string, format: uuid}
+                motivo: {type: string, minLength: 1, maxLength: 500}
+                decisao: {type: string, enum: [MANTER_BLOQUEADA, AUTORIZAR_RETENTATIVA]}
+      responses:
+        '201': {description: Conferência registrada.}
+        '200': {description: Repetição idempotente.}
+        '400': {description: Requisição inválida.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil não autorizado.}
+        '409': {description: Estado ou evidências incompatíveis.}
+        '415': {description: Tipo de conteúdo inválido.}
+        '503': {description: Catalog ou banco indisponível.}
+  /v1/ordens/{osId}/cancelamento/retentativa-estoque:
+    post:
+      summary: Reagenda o comando de estoque original da revisão
+      description: Consulta o Catalog e reabre a publicação do mesmo comando ativo somente quando a operação ainda não aparece registrada; rejeição exige revisão e autorização não utilizada. Não garante ausência de mensagens em trânsito.
+      parameters:
+        - name: osId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reservaId, motivo]
+              additionalProperties: false
+              properties:
+                reservaId: {type: string, format: uuid}
+                motivo: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '202': {description: Comando original reagendado para publicação.}
+        '200': {description: Repetição idempotente da solicitação.}
+        '400': {description: Requisição inválida.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil não autorizado.}
+        '409': {description: Estado incompatível, comando já pendente ou movimento já registrado.}
+        '415': {description: Tipo de conteúdo inválido.}
+        '503': {description: Catalog ou banco indisponível.}
+  /v1/ordens/{osId}/cancelamento/recuperacao-estoque:
+    post:
+      summary: Recupera confirmação de estoque do cancelamento
+      description: Consulta o Catalog e aplica somente o evento original correspondente ao movimento concluído e ao comando ativo.
+      parameters:
+        - name: osId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reservaId, motivo]
+              additionalProperties: false
+              properties:
+                reservaId: {type: string, format: uuid}
+                motivo: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '202': {description: Evento recuperado e Saga retomada.}
+        '200': {description: Repetição idempotente.}
+        '400': {description: Requisição inválida.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil não autorizado.}
+        '409': {description: Movimento não confirmado ou dados incompatíveis.}
+        '415': {description: Tipo de conteúdo inválido.}
+        '503': {description: Catalog ou banco indisponível.}
+  /v1/ordens/{osId}/cancelamento/recuperacao-cobranca:
+    post:
+      summary: Recupera cobrança de cancelamento conferida no Billing
+      description: Restrito a ATENDENTE e GESTOR. A operação consulta o Billing local, exige cobrança e evento correspondentes e nenhuma tentativa de pagamento registrada no momento da consulta. Não solicita pagamento.
+      parameters:
+        - name: osId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [motivo]
+              additionalProperties: false
+              properties:
+                motivo: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '201': {description: Cobrança recuperada e Saga aguardando pagamento.}
+        '200': {description: Repetição idempotente da recuperação.}
+        '400': {description: Requisição inválida.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil não autorizado.}
+        '409': {description: Estado, cobrança, evento ou operação incompatível.}
+        '415': {description: Tipo de conteúdo inválido.}
+        '503': {description: Billing ou banco indisponível.}
+  /v1/ordens/{osId}/cancelamento/decisao-financeira:
+    post:
+      operationId: decidirFinanceiroCancelamento
+      summary: Registra o tratamento financeiro do cancelamento
+      description: Exige conciliação confirmada e perfil ATENDENTE ou GESTOR. OUTRO mantém revisão; DISPENSAR conclui o cancelamento; COBRAR solicita ao Billing o valor informado e aguarda pagamento.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: osId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [decisao, motivo]
+              properties:
+                decisao: {type: string, enum: [COBRAR, DISPENSAR, OUTRO]}
+                motivo: {type: string, minLength: 1, maxLength: 500}
+                valor: {type: number, minimum: 0.01, maximum: 999999999999.99, multipleOf: 0.01, description: Obrigatório para COBRAR e ausente nas demais decisões.}
+      responses:
+        '201': {description: Dispensa registrada e cancelamento concluído.}
+        '202': {description: Cobrança solicitada ou outro tratamento em revisão.}
+        '200': {description: Repetição idempotente.}
+        '400': {description: Dados inválidos.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil sem permissão.}
+        '409': {description: Estado incompatível ou operação conflitante.}
+        '415': {description: Tipo de conteúdo inválido.}
+        '503': {description: Falha de persistência.}
+  /v1/ordens/{osId}/cancelamento/conciliacao-estoque:
+    post:
+      operationId: conciliarEstoqueCancelamento
+      summary: Inicia a conciliação do consumo e das reservas
+      description: Entrada local para ATENDENTE ou GESTOR. Exige evidência de consumo registrada e aguarda confirmação do Catalog; não decide o tratamento financeiro.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: osId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [motivo]
+              properties:
+                motivo: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '202': {description: Conciliação iniciada.}
+        '200': {description: Repetição idempotente.}
+        '400': {description: Dados inválidos.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil sem permissão.}
+        '409': {description: Estado incompatível ou operação conflitante.}
+        '415': {description: Tipo de conteúdo inválido.}
+        '503': {description: Falha de persistência.}
+  /v1/ordens/{osId}/cancelamento/evidencia-consumo:
+    post:
+      operationId: registrarEvidenciaConsumoCancelamento
+      summary: Registra a evidência de consumo por reserva
+      description: Entrada local para ATENDENTE ou GESTOR. Registra uma declaração para revisão operacional; não efetua baixa, liberação, cobrança ou conclusão do cancelamento.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: osId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [motivo, reservas]
+              properties:
+                motivo: {type: string, minLength: 1, maxLength: 500}
+                reservas:
+                  type: array
+                  maxItems: 500
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [reservaId, pecas]
+                    properties:
+                      reservaId: {type: string, format: uuid}
+                      pecas:
+                        type: array
+                        items:
+                          type: object
+                          additionalProperties: false
+                          required: [pecaId, quantidade]
+                          properties:
+                            pecaId: {type: integer, format: int64, minimum: 1}
+                            quantidade: {type: integer, format: int32, minimum: 1}
+      responses:
+        '201': {description: Evidência registrada.}
+        '200': {description: Repetição idempotente.}
+        '400': {description: Dados inválidos ou inconsistentes com as reservas.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil sem permissão.}
+        '409': {description: Estado incompatível ou operação conflitante.}
+        '415': {description: Tipo de conteúdo inválido.}
+        '503': {description: Falha de persistência.}
+  /v1/ordens/{osId}/cancelamento:
+    get:
+      operationId: consultarCancelamento
+      summary: Consulta o estado do cancelamento
+      description: Entrada local para ATENDENTE ou GESTOR. Retorna o estado e as interrupções e liberações registradas; uma recusa exige revisão operacional.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: osId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Estado e operações de compensação.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  cancelamentoId: {type: string, format: uuid}
+                  osId: {type: string, format: uuid}
+                  sagaId: {type: string, format: uuid}
+                  estado: {type: string}
+                  solicitadoEm: {type: string, format: date-time}
+                  canceladoEm: {type: string, format: date-time, nullable: true}
+                  interrupcoes: {type: array, items: {type: object}}
+                  reservas: {type: array, items: {type: object}}
+                  evidenciaConsumo: {type: object, nullable: true}
+                  conciliacao: {type: object, nullable: true}
+                  decisoesFinanceiras: {type: array, items: {type: object}}
+                  eventosCobranca:
+                    type: array
+                    description: Eventos de cobrança recebidos para a OS e Saga, inclusive os mantidos para reconciliação. A consulta não altera nem reprocessa eventos.
+                    items:
+                      type: object
+                      required: [mensagemId, resultado, registradoEm, evento]
+                      properties:
+                        mensagemId: {type: string, format: uuid}
+                        resultado: {type: string, enum: [APLICADA, RECONCILIAR]}
+                        registradoEm: {type: string, format: date-time}
+                        evento: {type: object, description: Conteúdo recebido para análise operacional.}
+                  recuperacoesCobranca: {type: array, items: {type: object}, description: Histórico das recuperações e responsáveis.}
+                  recuperacoesEstoque: {type: array, items: {type: object}, description: Histórico das recuperações de estoque e responsáveis.}
+                  retentativasEstoque: {type: array, items: {type: object}, description: Histórico das solicitações de retentativa e comandos originais.}
+                  revisoesRejeicaoEstoque: {type: array, items: {type: object}, description: Conferências, decisões e fotografias das evidências do Catalog.}
+        '400': {description: Identificador inválido.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil sem permissão.}
+        '404': {description: Cancelamento não encontrado.}
+        '503': {description: Falha temporária de persistência.}
+    post:
+      operationId: cancelarOrdemInicial
+      summary: Solicita cancelamento da OS
+      description: Entrada local para ATENDENTE ou GESTOR. Na falta de peças de um complemento elegível, inicia interrupções e libera sequencialmente as reservas após as confirmações lógicas. O cancelamento é concluído após as liberações confirmadas; a parada física e o registro do consumo dependem de controle operacional.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: osId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [motivo]
+              properties:
+                motivo: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '201': {description: Cancelamento registrado.}
+        '202': {description: Cancelamento iniciado e aguardando interrupções ou liberação.}
+        '200': {description: Repetição idempotente pelo mesmo responsável e motivo.}
+        '400': {description: Identificador, chave ou corpo inválido.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil sem permissão.}
+        '409': {description: Cancelamento não elegível ou chave conflitante.}
+        '415': {description: Tipo de conteúdo inválido.}
+        '503': {description: Falha temporária de persistência.}
+  /v1/ordens/{osId}/entrega:
+    get:
+      operationId: consultarEntrega
+      summary: Consulta o registro de entrega da OS
+      description: Consulta para ATENDENTE ou GESTOR. Retorna 404 quando não existe registro de entrega para a OS.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: osId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Registro de entrega.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [operacaoId, osId, responsavelId, statusEntrega, entregueEm, statusEncerramento, encerradoEm]
+                properties:
+                  operacaoId: {type: string, format: uuid}
+                  osId: {type: string, format: uuid}
+                  responsavelId: {type: string, format: uuid}
+                  statusEntrega: {type: string, enum: [VEICULO_ENTREGUE]}
+                  entregueEm: {type: string, format: date-time}
+                  statusEncerramento: {type: string, enum: [ENCERRADA], nullable: true, description: Nulo quando não há registro do encerramento.}
+                  encerradoEm: {type: string, format: date-time, nullable: true}
+        '400': {description: Identificador inválido.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil sem permissão.}
+        '404': {description: Registro de entrega não encontrado.}
+        '503': {description: Falha temporária de persistência.}
+    post:
+      operationId: registrarEntrega
+      summary: Registra a entrega do veículo e encerra a OS
+      description: Entrada experimental local para ATENDENTE ou GESTOR. A OS deve estar aguardando retirada; o corpo deve estar vazio.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: osId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '201': {description: Entrega registrada.}
+        '200': {description: Repetição idempotente pelo mesmo responsável.}
+        '400': {description: Identificador, chave ou corpo inválido.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil sem permissão.}
+        '409': {description: OS fora da etapa ou chave conflitante.}
+        '503': {description: Falha temporária de persistência.}
+  /v1/ordens/{osId}/pagamentos:
+    post:
+      operationId: solicitarPagamentoSimulado
+      summary: Solicita uma tentativa de pagamento simulado à Saga
+      description: Entrada para ATENDENTE ou GESTOR. O método de pagamento é obrigatório; o resultado é selecionado apenas para simulação.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: osId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [resultadoSimulado, metodoPagamento]
+              properties:
+                resultadoSimulado: {type: string, enum: [approved, rejected]}
+                metodoPagamento: {type: string, enum: [DINHEIRO, CARTAO_CREDITO, CARTAO_DEBITO, PIX, BOLETO], description: Aceita letras minúsculas e registra o valor normalizado.}
+      responses:
+        '202': {description: Tentativa e comando registrados.}
+        '200': {description: Repetição idempotente da tentativa.}
+        '400': {description: Requisição inválida.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil sem permissão.}
+        '409': {description: OS fora de etapa, operação conflitante ou tentativa ativa.}
+        '415': {description: Tipo de conteúdo inválido.}
+        '503': {description: Falha temporária de persistência.}
+  /interno/v1/ordens/{osId}/titularidade:
+    get:
+      summary: Verifica se o cliente autenticado é titular da OS
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: osId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Resultado da verificação.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [titular]
+                properties:
+                  titular: {type: boolean}
+        '400': {description: Identificador inválido.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil diferente de CLIENTE.}
+        '503': {description: Banco indisponível.}
+  /v1/ordens:
+    get:
+      summary: Lista ordens, com paginação opcional por UUID
+      description: GESTOR lista todas ou filtra por status e cliente. ATENDENTE deve informar clienteId. CLIENTE recebe apenas suas ordens; se informar clienteId, deve ser o próprio. O filtro status é exclusivo do gestor. Sem paginação, retorna todas as ordens correspondentes. Para paginar desde a primeira página use paginado=true; continue usando o último osId quando haMais for verdadeiro. Os dados agregados são lidos em momentos distintos.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: clienteId
+          in: query
+          schema: {type: integer, format: int64, minimum: 1}
+        - name: status
+          in: query
+          schema: {type: string}
+        - name: apos
+          in: query
+          schema: {type: string, format: uuid}
+        - name: paginado
+          in: query
+          description: Solicita a primeira página de até 100 ordens; apos também ativa a paginação.
+          schema: {type: boolean, enum: [true]}
+      responses:
+        '200':
+          description: Ordens ordenadas por UUID; até 100 quando a paginação é solicitada.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  haMais: {type: boolean}
+                  ordens:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        osId: {type: string, format: uuid}
+                        numero: {type: string}
+                        clienteId: {type: integer, format: int64}
+                        veiculoId: {type: integer, format: int64}
+                        status: {type: string}
+                        dataCriacao: {type: string, format: date-time, nullable: true, description: Criação registrada no histórico do OS.}
+                        dadosCustomerDisponiveis: {type: boolean}
+                        clienteNome: {type: string, nullable: true}
+                        clienteDocumento: {type: string, nullable: true}
+                        veiculoPlaca: {type: string, nullable: true}
+                        veiculoDescricao: {type: string, nullable: true}
+                        dataFinalizacao: {type: string, format: date-time, nullable: true}
+                        atendenteNome: {type: string, nullable: true}
+                        mecanicoNome: {type: string, nullable: true}
+                        responsavelDisponivel: {type: boolean}
+                        itensRegistrados:
+                          type: array
+                          description: Itens informados na abertura e inclusões registradas no OS; não inclui itens exclusivos do diagnóstico.
+                          items:
+                            type: object
+                            properties:
+                              tipo: {type: string, enum: [PECA, SERVICO]}
+                              referenciaId: {type: integer, format: int64}
+                              quantidade: {type: integer}
+                              descricao: {type: string, nullable: true}
+                              valorUnitario: {type: number, nullable: true}
+                              subtotal: {type: number, nullable: true}
+                        valorTotalRegistrado: {type: number, nullable: true}
+        '400': {description: Filtros ou cursor inválidos.}
+        '401': {description: Token ausente ou inválido.}
+        '403': {description: Perfil ou filtro não autorizado.}
+        '503': {description: Banco indisponível.}
+    post:
+      operationId: abrirOrdem
+      summary: Abre uma OS com cliente e veículo existentes
+      description: Itens opcionais são consultados no Catalog e registrados com seus preços. A OS inicia em RECEBIDA; o diagnóstico é iniciado separadamente.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [clienteId, veiculoId]
+              properties:
+                clienteId:
+                  type: integer
+                  format: int64
+                  minimum: 1
+                veiculoId:
+                  type: integer
+                  format: int64
+                  minimum: 1
+                itens:
+                  type: array
+                  nullable: true
+                  maxItems: 500
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [tipo, referenciaId, quantidade]
+                    properties:
+                      tipo: {type: string, description: PECA ou SERVICO; aceita letras minúsculas.}
+                      referenciaId: {type: integer, format: int64, minimum: 1}
+                      quantidade: {type: integer, minimum: 1, maximum: 9999}
+      responses:
+        '201':
+          description: OS criada em RECEBIDA.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Abertura'
+        '200':
+          description: Repetição idempotente com os mesmos dados.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Abertura'
+        '400':
+          description: JSON, chave ou identificadores inválidos.
+        '401':
+          description: Token ausente, inválido ou expirado.
+        '403':
+          description: Perfil sem permissão.
+        '409':
+          description: Chave já utilizada com outros dados ou item indisponível no Catalog.
+        '413':
+          description: Corpo excede 4096 bytes.
+        '415':
+          description: Tipo de conteúdo diferente de application/json.
+        '422':
+          description: Cliente inativo ou inexistente, veículo inexistente ou sem vínculo com o cliente.
+        '503':
+          description: Falha temporária na persistência ou consulta ao Customer ou Catalog.
+components:
+  securitySchemes:
+    serviceToken:
+      type: apiKey
+      in: header
+      name: X-DGCar-Service-Token
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    VinculoOrdens:
+      type: object
+      required: [possuiOrdens]
+      properties:
+        possuiOrdens: {type: boolean}
+    Abertura:
+      type: object
+      required: [osId, sagaId, numero]
+      properties:
+        osId:
+          type: string
+          format: uuid
+        sagaId:
+          type: string
+          format: uuid
+        numero:
+          type: string
+          pattern: '^OS-[0-9]{4}-[0-9]{5,19}$'

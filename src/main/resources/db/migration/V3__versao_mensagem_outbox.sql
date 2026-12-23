@@ -1,0 +1,1 @@
+ALTER TABLE os_outbox ADD COLUMN versao INTEGER NOT NULL DEFAULT 1 CHECK (versao > 0);

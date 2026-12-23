@@ -1,0 +1,42 @@
+name: CI OS Service
+
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validar:
+    name: Testes, cobertura, qualidade e artefatos
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - name: Build, testes, cobertura mínima e SpotBugs
+        run: mvn -B -ntp clean verify
+      - name: Garantir geração do relatório de cobertura
+        run: test -s target/jacoco-merged.exec && test -s target/site/jacoco/jacoco.xml
+      - name: Construir imagem do OS
+        run: docker build -t dgcar/os:ci .
+      - name: Validar manifestos Kubernetes
+        run: >-
+          docker run --rm -v "${{ github.workspace }}/k8s:/manifests:ro"
+          ghcr.io/yannh/kubeconform:v0.6.7 -strict -summary /manifests
+      - name: Disponibilizar relatórios
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: os-relatorios
+          if-no-files-found: warn
+          path: |
+            target/site/jacoco/
+            target/surefire-reports/
+            target/spotbugsXml.xml

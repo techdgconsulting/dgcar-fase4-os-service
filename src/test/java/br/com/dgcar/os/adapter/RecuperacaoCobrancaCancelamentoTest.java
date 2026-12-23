@@ -1,0 +1,33 @@
+package br.com.dgcar.os.adapter;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.postgresql.ds.PGSimpleDataSource;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import static org.junit.jupiter.api.Assertions.*;
+
+@Testcontainers class RecuperacaoCobrancaCancelamentoTest {
+ @Container static final PostgreSQLContainer<?> postgres=new PostgreSQLContainer<>("postgres:16-alpine");
+ @Test void recuperaSomenteResultadoConfirmadoERegistraOperacaoIdempotente()throws Exception{
+  var db=new PGSimpleDataSource();db.setURL(postgres.getJdbcUrl());db.setUser(postgres.getUsername());db.setPassword(postgres.getPassword());MigracoesOs.aplicar(db);
+  var cred=new CredenciaisTeste();String token=cred.token("ATENDENTE",java.time.Instant.now());UUID os=UUID.randomUUID(),saga=UUID.randomUUID(),cancelamento=UUID.randomUUID(),responsavel=cred.autorizador().operadorId(java.util.List.of(token)),decisao=UUID.randomUUID(),comando=UUID.randomUUID(),evento=UUID.randomUUID(),cobranca=UUID.randomUUID(),operacao=UUID.randomUUID();new PostgresSagaRepository(db).criar(os,saga,Duration.ofDays(7),1);
+  try(var c=db.getConnection()){
+   try(var q=c.prepareStatement("UPDATE os_ordens SET status='AGUARDANDO_CONCILIACAO' WHERE id=?")){q.setObject(1,os);q.executeUpdate();}
+   try(var q=c.prepareStatement("UPDATE os_sagas SET etapa='DIVERGENCIA_COBRANCA' WHERE id=?")){q.setObject(1,saga);q.executeUpdate();}
+   try(var q=c.prepareStatement("INSERT INTO os_cancelamentos(operacao_id,os_id,saga_id,responsavel_id,motivo,estado,cancelado_em) VALUES (?,?,?,?,'teste','DIVERGENCIA_COBRANCA_CANCELAMENTO',NULL)")){q.setObject(1,cancelamento);q.setObject(2,os);q.setObject(3,saga);q.setObject(4,responsavel);q.executeUpdate();}
+   try(var q=c.prepareStatement("INSERT INTO os_outbox(id,saga_id,tipo,payload,exchange,routing_key,correlation_id,causation_id,versao) VALUES (?,?,'SolicitarCobranca',jsonb_build_object('operationId',?::text),'dgcar.comandos.v1','billing.cobranca.solicitar.v4',?,?,4)")){q.setObject(1,comando);q.setObject(2,saga);q.setString(3,decisao.toString());q.setString(4,cancelamento.toString());q.setObject(5,decisao);q.executeUpdate();}
+   try(var q=c.prepareStatement("INSERT INTO os_cancelamento_decisoes_financeiras(operacao_id,cancelamento_id,responsavel_id,decisao,motivo,valor,comando_id) VALUES (?,?,?,'COBRAR','acordo',123.45,?)")){q.setObject(1,decisao);q.setObject(2,cancelamento);q.setObject(3,responsavel);q.setObject(4,comando);q.executeUpdate();}
+  }
+  var j=new ObjectMapper();var billing=j.createObjectNode().put("osId",os.toString());var b=billing.putArray("cobrancas").addObject().put("tipo","CONSOLIDADA").put("origem","DECISAO_CANCELAMENTO").put("status","APURADA").put("valor",new BigDecimal("123.45")).put("operacaoId",decisao.toString()).put("sagaId",saga.toString()).put("correlationId",cancelamento.toString()).put("causationId",comando.toString()).put("eventoId",evento.toString()).put("cobrancaId",cobranca.toString());b.putArray("pagamentos");var e=b.putObject("evento").put("messageId",evento.toString()).put("type","CobrancaApurada").put("version",1).put("occurredAt","2026-01-01T00:00:00Z").put("correlationId",cancelamento.toString()).put("causationId",comando.toString()).put("sagaId",saga.toString()).put("osId",os.toString());e.putObject("payload").put("operationId",decisao.toString()).put("cobrancaId",cobranca.toString()).put("valor",new BigDecimal("123.45"));
+  var repo=new RecuperacaoCobrancaCancelamentoRepository(db);var incorreto=billing.deepCopy();incorreto.withArray("cobrancas").get(0).withObject("evento").withObject("payload").put("valor",1);assertThrows(IllegalStateException.class,()->repo.recuperar(os,operacao,responsavel,"conferido",incorreto));var comPagamento=billing.deepCopy();((com.fasterxml.jackson.databind.node.ObjectNode)comPagamento.withArray("cobrancas").get(0)).withArray("pagamentos").addObject().put("status","APROVADO");assertThrows(IllegalStateException.class,()->repo.recuperar(os,operacao,responsavel,"conferido",comPagamento));
+  var servidor=com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress(java.net.InetAddress.getByName("127.0.0.1"),0),4);servidor.createContext("/v1/ordens/",ex->{try(ex){assertEquals(token,ex.getRequestHeaders().getFirst("Authorization"));byte[] data=billing.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);ex.sendResponseHeaders(200,data.length);ex.getResponseBody().write(data);}});servidor.start();
+  var abertura=new br.com.dgcar.os.application.AberturaOsService(db,Duration.ofDays(7),(cliente,veiculo,auth)->true);try(var api=ApiLocalOs.iniciar(abertura,0,cred.autorizador(),null,null,new CancelamentoOsRepository(db),servidor.getAddress().getPort())){var uri=java.net.URI.create("http://127.0.0.1:"+api.porta()+"/v1/ordens/"+os+"/cancelamento/recuperacao-cobranca");var http=java.net.http.HttpClient.newHttpClient();var req=java.net.http.HttpRequest.newBuilder(uri).header("Authorization",token).header("Idempotency-Key",operacao.toString()).header("Content-Type","application/json").POST(java.net.http.HttpRequest.BodyPublishers.ofString("{\"motivo\":\"conferido\"}")).build();assertEquals(201,http.send(req,java.net.http.HttpResponse.BodyHandlers.discarding()).statusCode());assertEquals(200,http.send(req,java.net.http.HttpResponse.BodyHandlers.discarding()).statusCode());}finally{servidor.stop(0);}
+  assertFalse(repo.recuperar(os,operacao,responsavel,"conferido",billing));assertThrows(IllegalStateException.class,()->repo.recuperar(os,operacao,responsavel,"outro",billing));
+  try(var c=db.getConnection();var q=c.prepareStatement("SELECT x.estado,s.etapa,o.status,p.cobranca_id,p.evento_cobranca_id,(SELECT count(*) FROM os_recuperacoes_cobranca_cancelamento WHERE cancelamento_id=x.operacao_id),(SELECT resultado FROM os_inbox_resultado_cobranca WHERE mensagem_id=?) FROM os_cancelamentos x JOIN os_sagas s ON s.id=x.saga_id JOIN os_ordens o ON o.id=x.os_id JOIN os_controle_pagamento p ON p.saga_id=s.id WHERE x.operacao_id=?")){q.setObject(1,evento);q.setObject(2,cancelamento);try(var r=q.executeQuery()){assertTrue(r.next());assertEquals("AGUARDANDO_PAGAMENTO_CANCELAMENTO",r.getString(1));assertEquals("PAGAMENTO",r.getString(2));assertEquals("AGUARDANDO_PAGAMENTO",r.getString(3));assertEquals(cobranca,r.getObject(4,UUID.class));assertEquals(evento,r.getObject(5,UUID.class));assertEquals(1,r.getInt(6));assertEquals("APLICADA",r.getString(7));}}
+ }
+}
