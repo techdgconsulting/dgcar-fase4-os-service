@@ -1,0 +1,66 @@
+﻿apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: os
+spec:
+  template:
+    spec:
+      containers:
+      - name: os
+        env:
+        - name: OS_HTTP_LOCAL
+          value: 'true'
+        - name: OS_HTTP_BIND
+          value: 0.0.0.0
+        - name: OS_HTTP_PORT
+          value: '8080'
+        - name: OS_TOKEN_ISSUER
+          value: null
+          valueFrom:
+            configMapKeyRef:
+              name: os-runtime
+              key: issuer
+        - name: OS_TOKEN_AUDIENCE
+          value: null
+          valueFrom:
+            configMapKeyRef:
+              name: os-runtime
+              key: audience
+        - name: OS_TOKEN_KEY_ID
+          value: null
+          valueFrom:
+            configMapKeyRef:
+              name: os-runtime
+              key: key-id
+        - name: OS_CUSTOMER_BASE_URL
+          value: http://customer:8083
+        - name: OS_BILLING_BASE_URL
+          value: http://billing:8084
+        - name: OS_CATALOG_BASE_URL
+          value: http://catalog:8086
+        - name: OS_EXECUTION_BASE_URL
+          value: http://execution:8081
+        - name: OS_EXECUTION_SERVICE_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: os-execution
+              key: token
+        - name: OS_CUSTOMER_VINCULOS_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: customer-vinculos-os
+              key: token
+        ports:
+        - name: http
+          containerPort: 8080
+        volumeMounts:
+        - name: jwt-publica
+          mountPath: /var/run/dgcar
+          readOnly: true
+      volumes:
+      - name: jwt-publica
+        secret:
+          secretName: dgcar-jwt-publica
+          items:
+          - key: public.pem
+            path: public.pem
