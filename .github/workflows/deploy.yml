@@ -224,3 +224,33 @@ jobs:
           kubectl rollout status "deployment/os" -n oficina --timeout=10m
           actual="$(kubectl get deployment os -n oficina -o jsonpath='{.spec.template.spec.containers[?(@.name=="os")].image}')"
           test "$actual" = "$IMAGE"
+      - name: Diagnose failed OS rollout without exposing secrets
+        if: ${{ failure() }}
+        run: |
+          set -euo pipefail
+          aws eks update-kubeconfig --region "$AWS_REGION" --name "dgcar-fase4-$TARGET_ENVIRONMENT-eks"
+          kubectl get deployment os -n oficina -o json | python3 -c '
+          import json, sys
+          d = json.load(sys.stdin)
+          s = d.get("status", {})
+          print("DEPLOYMENT", d["metadata"]["name"], "generation", d["metadata"].get("generation"), "observed", s.get("observedGeneration"), "replicas", s.get("replicas"), "updated", s.get("updatedReplicas"), "ready", s.get("readyReplicas"), "available", s.get("availableReplicas"), "unavailable", s.get("unavailableReplicas"))
+          for c in s.get("conditions", []): print("DEPLOYMENT_CONDITION", c.get("type"), c.get("status"), c.get("reason"), (c.get("message") or "")[:500])
+          '
+          kubectl get pods -n oficina -l app.kubernetes.io/name=os -o json | python3 -c '
+          import json, sys
+          for p in json.load(sys.stdin).get("items", []):
+              m, s = p["metadata"], p.get("status", {})
+              print("POD", m["name"], "phase", s.get("phase"), "deleting", m.get("deletionTimestamp"), "node", p.get("spec", {}).get("nodeName"), "reason", s.get("reason"), "message", (s.get("message") or "")[:500])
+              for c in s.get("containerStatuses", []):
+                  state, last = c.get("state", {}), c.get("lastState", {})
+                  print("CONTAINER", c.get("name"), "ready", c.get("ready"), "restarts", c.get("restartCount"), "waiting", state.get("waiting"), "terminated", state.get("terminated"), "last", last)
+          '
+          kubectl get events -n oficina --sort-by=.lastTimestamp -o json | python3 -c '
+          import json, sys
+          events = json.load(sys.stdin).get("items", [])
+          def obj(e): return e.get("regarding", e.get("involvedObject", {}))
+          events = [e for e in events if obj(e).get("name", "").startswith(("os",))]
+          for e in events[-80:]:
+              o = obj(e)
+              print("EVENT", e.get("type"), e.get("reason"), o.get("kind"), o.get("name"), "count", e.get("count", e.get("series", {}).get("count")), "message", (e.get("note", e.get("message", "")) or "")[:700])
+          '
