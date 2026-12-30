@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   validar:
-    name: Testes, cobertura, qualidade e artefatos
+    name: Build, testes, cobertura e qualidade
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
