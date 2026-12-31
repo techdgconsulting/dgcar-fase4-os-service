@@ -1,0 +1,67 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: os
+  labels: {app.kubernetes.io/name: os}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: os}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: os}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: os
+          image: dgcar/os:local
+          imagePullPolicy: IfNotPresent
+          ports:
+            - {name: health, containerPort: 8081}
+          env:
+            - {name: OS_HEALTH_ENABLED, value: "true"}
+            - name: OS_CUSTOMER_ABERTURAS_TOKEN
+              valueFrom:
+                secretKeyRef: {name: customer-reserva-abertura, key: token}
+            - name: OS_CUSTOMER_CONSULTA_TOKEN
+              valueFrom:
+                secretKeyRef: {name: customer-consulta-os, key: token, optional: true}
+            - name: OS_JDBC_URL
+              valueFrom:
+                secretKeyRef: {name: os-conexoes, key: jdbc-url}
+            - name: OS_DB_USER
+              valueFrom:
+                secretKeyRef: {name: os-conexoes, key: db-user}
+            - name: OS_DB_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: os-conexoes, key: db-password}
+            - name: OS_RABBIT_URI
+              valueFrom:
+                secretKeyRef: {name: os-conexoes, key: rabbit-uri}
+          startupProbe:
+            httpGet: {path: /live, port: health}
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 36
+          livenessProbe:
+            httpGet: {path: /live, port: health}
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: {path: /ready, port: health}
+            periodSeconds: 10
+            timeoutSeconds: 10
+            failureThreshold: 2
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: "1", memory: 512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]

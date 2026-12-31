@@ -54,7 +54,7 @@ paths:
         '400': {description: Dados inválidos ou chave usada com conteúdo diferente.}
         '401': {description: Token ausente ou inválido.}
         '403': {description: Perfil sem permissão.}
-        '409': {description: Item inexistente ou inativo, estoque insuficiente, etapa incompatível, conclusão ou cancelamento pendente, limite excedido ou operação concorrente.}
+        '409': {description: "Item inexistente ou inativo, estoque insuficiente, etapa incompatível, conclusão ou cancelamento pendente, limite excedido ou operação concorrente."}
         '413': {description: Corpo excede o limite.}
         '415': {description: Tipo de conteúdo inválido.}
         '503': {description: Banco ou Catalog indisponível.}
@@ -119,12 +119,12 @@ paths:
                       quantidade: {type: integer, minimum: 1, maximum: 9999}
       responses:
         '200': {description: Repetição idêntica; retorna os mesmos identificadores.}
-        '201': {description: Ordem criada com osId, sagaId e numero.}
+        '201': {description: "Ordem criada com osId, sagaId e numero."}
         '400': {description: Corpo ou chave inválidos.}
         '401': {description: Token inválido ou ausente.}
         '403': {description: Perfil sem permissão.}
         '404': {description: Funcionalidade desabilitada ou caminho inválido.}
-        '409': {description: Conflito de chave, titularidade, item ou estoque.}
+        '409': {description: "Conflito de chave, titularidade, item ou estoque."}
         '413': {description: Corpo excede 4096 bytes.}
         '415': {description: Tipo de conteúdo inválido.}
         '422': {description: Cliente ou vínculo de veículo inelegível.}
@@ -167,7 +167,7 @@ paths:
         - {name: requisicaoId, in: path, required: true, schema: {type: string, format: uuid}}
         - {name: apos, in: query, schema: {type: string, format: uuid}}
       responses:
-        '200': {description: Até 100 retentativas, com operador, motivo, data e indicador de próxima página.}
+        '200': {description: "Até 100 retentativas, com operador, motivo, data e indicador de próxima página."}
         '400': {description: Identificador ou cursor inválido.}
         '401': {description: Token inválido ou ausente.}
         '403': {description: Perfil não autorizado.}
@@ -211,7 +211,7 @@ paths:
         '401': {description: Token inválido ou ausente.}
         '403': {description: Perfil não autorizado.}
         '404': {description: Reconciliação desabilitada.}
-        '409': {description: OS existente, reserva confirmada ou solicitação conflitante.}
+        '409': {description: "OS existente, reserva confirmada ou solicitação conflitante."}
         '413': {description: Corpo excede limite.}
         '415': {description: Tipo de conteúdo inválido.}
         '503': {description: Banco ou Customer indisponível ou reserva não verificável.}
@@ -223,7 +223,7 @@ paths:
       parameters:
         - {name: requisicaoId, in: path, required: true, schema: {type: string, format: uuid}}
       responses:
-        '200': {description: Identificadores da requisição, OS, cliente e veículo.}
+        '200': {description: "Identificadores da requisição, OS, cliente e veículo."}
         '400': {description: Identificador inválido.}
         '401': {description: Credencial inválida ou ausente.}
         '404': {description: Abertura não encontrada ou consulta desabilitada.}
@@ -237,7 +237,7 @@ paths:
         - {name: requisicaoId, in: path, required: true, schema: {type: string, format: uuid}}
         - {name: apos, in: query, schema: {type: string, format: uuid}}
       responses:
-        '200': {description: Até 100 retentativas, com operador, motivo, data e indicador de próxima página.}
+        '200': {description: "Até 100 retentativas, com operador, motivo, data e indicador de próxima página."}
         '400': {description: Identificador ou cursor inválido.}
         '401': {description: Token inválido ou ausente.}
         '403': {description: Perfil não autorizado.}
@@ -250,7 +250,7 @@ paths:
       parameters:
         - {name: apos, in: query, schema: {type: string, format: uuid}}
       responses:
-        '200': {description: Confirmações, com tentativas, agendamento e indicação de divergência.}
+        '200': {description: "Confirmações, com tentativas, agendamento e indicação de divergência."}
         '400': {description: Cursor inválido.}
         '401': {description: Token inválido ou ausente.}
         '403': {description: Perfil não autorizado.}
@@ -366,11 +366,11 @@ paths:
       responses:
         '200': {description: Evento processado ou já registrado; a pendência foi removida.}
         '202': {description: Ainda aguarda o evento de geração correspondente.}
-        '400': {description: Identificador, parâmetros ou corpo inválido.}
+        '400': {description: "Identificador, parâmetros ou corpo inválido."}
         '401': {description: Token ausente ou inválido.}
         '403': {description: Perfil sem permissão.}
         '404': {description: Pendência não encontrada.}
-        '409': {description: Evento divergente, requer análise.}
+        '409': {description: "Evento divergente, requer análise."}
         '503': {description: Falha no banco ou no registro de auditoria; o processamento pode ter ocorrido e deve ser conferido.}
   /v1/ordens/vencimentos-pendentes:
     get:
@@ -450,7 +450,7 @@ paths:
         - {name: numero, in: path, required: true, schema: {type: string, pattern: '^OS-[0-9]{4}-[0-9]{5,19}$'}}
         - {name: apos, in: query, required: false, schema: {type: integer, format: int64, minimum: 0}}
       responses:
-        '200': {description: Ordem, número e página de histórico.}
+        '200': {description: "Ordem, número e página de histórico."}
         '400': {description: Número ou parâmetro inválido.}
         '401': {description: Token ausente ou inválido.}
         '403': {description: Perfil não autorizado.}
@@ -806,7 +806,7 @@ paths:
         '400': {description: Requisição inválida.}
         '401': {description: Token ausente ou inválido.}
         '403': {description: Perfil não autorizado.}
-        '409': {description: Estado, conclusão ou operação incompatível.}
+        '409': {description: "Estado, conclusão ou operação incompatível."}
         '415': {description: Tipo de conteúdo inválido.}
         '503': {description: Banco indisponível.}
   /v1/ordens/{osId}/cancelamento/revisao-rejeicao-estoque:
@@ -873,7 +873,7 @@ paths:
         '400': {description: Requisição inválida.}
         '401': {description: Token ausente ou inválido.}
         '403': {description: Perfil não autorizado.}
-        '409': {description: Estado incompatível, comando já pendente ou movimento já registrado.}
+        '409': {description: "Estado incompatível, comando já pendente ou movimento já registrado."}
         '415': {description: Tipo de conteúdo inválido.}
         '503': {description: Catalog ou banco indisponível.}
   /v1/ordens/{osId}/cancelamento/recuperacao-estoque:
@@ -938,7 +938,7 @@ paths:
         '400': {description: Requisição inválida.}
         '401': {description: Token ausente ou inválido.}
         '403': {description: Perfil não autorizado.}
-        '409': {description: Estado, cobrança, evento ou operação incompatível.}
+        '409': {description: "Estado, cobrança, evento ou operação incompatível."}
         '415': {description: Tipo de conteúdo inválido.}
         '503': {description: Billing ou banco indisponível.}
   /v1/ordens/{osId}/cancelamento/decisao-financeira:
@@ -1112,7 +1112,7 @@ paths:
                   recuperacoesCobranca: {type: array, items: {type: object}, description: Histórico das recuperações e responsáveis.}
                   recuperacoesEstoque: {type: array, items: {type: object}, description: Histórico das recuperações de estoque e responsáveis.}
                   retentativasEstoque: {type: array, items: {type: object}, description: Histórico das solicitações de retentativa e comandos originais.}
-                  revisoesRejeicaoEstoque: {type: array, items: {type: object}, description: Conferências, decisões e fotografias das evidências do Catalog.}
+                  revisoesRejeicaoEstoque: {type: array, items: {type: object}, description: "Conferências, decisões e fotografias das evidências do Catalog."}
         '400': {description: Identificador inválido.}
         '401': {description: Token ausente ou inválido.}
         '403': {description: Perfil sem permissão.}
@@ -1147,7 +1147,7 @@ paths:
         '201': {description: Cancelamento registrado.}
         '202': {description: Cancelamento iniciado e aguardando interrupções ou liberação.}
         '200': {description: Repetição idempotente pelo mesmo responsável e motivo.}
-        '400': {description: Identificador, chave ou corpo inválido.}
+        '400': {description: "Identificador, chave ou corpo inválido."}
         '401': {description: Token ausente ou inválido.}
         '403': {description: Perfil sem permissão.}
         '409': {description: Cancelamento não elegível ou chave conflitante.}
@@ -1204,7 +1204,7 @@ paths:
       responses:
         '201': {description: Entrega registrada.}
         '200': {description: Repetição idempotente pelo mesmo responsável.}
-        '400': {description: Identificador, chave ou corpo inválido.}
+        '400': {description: "Identificador, chave ou corpo inválido."}
         '401': {description: Token ausente ou inválido.}
         '403': {description: Perfil sem permissão.}
         '409': {description: OS fora da etapa ou chave conflitante.}
@@ -1242,7 +1242,7 @@ paths:
         '400': {description: Requisição inválida.}
         '401': {description: Token ausente ou inválido.}
         '403': {description: Perfil sem permissão.}
-        '409': {description: OS fora de etapa, operação conflitante ou tentativa ativa.}
+        '409': {description: "OS fora de etapa, operação conflitante ou tentativa ativa."}
         '415': {description: Tipo de conteúdo inválido.}
         '503': {description: Falha temporária de persistência.}
   /interno/v1/ordens/{osId}/titularidade:
